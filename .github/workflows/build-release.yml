@@ -21,12 +21,6 @@ jobs:
           - name: Linux x64
             runner: ubuntu-22.04
             rid: linux-x64
-          - name: macOS x64
-            runner: macos-13
-            rid: macos-x64
-          - name: macOS arm64
-            runner: macos-14
-            rid: macos-arm64
 
     steps:
       - uses: actions/checkout@v4
@@ -42,10 +36,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libcodec2-dev libportaudio2 portaudio19-dev
-
-      - name: Install macOS native dependencies
-        if: runner.os == 'macOS'
-        run: brew install codec2 portaudio
 
       - name: Install Python dependencies
         run: python -m pip install --upgrade pip -r requirements.txt
