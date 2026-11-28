@@ -87,9 +87,10 @@ jobs:
       - name: Create or update commit release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.sha }}
+          FULL_SHA: ${{ github.sha }}
         run: |
           cd artifacts
+          TAG="${FULL_SHA::7}"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" * --repo "$GITHUB_REPOSITORY" --clobber
           else
@@ -97,5 +98,5 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --title "Build $TAG" \
               --notes "Automated build for commit $TAG" \
-              --target "$TAG"
+              --target "$FULL_SHA"
           fi
