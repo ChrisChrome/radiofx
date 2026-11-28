@@ -1,0 +1,111 @@
+name: Build and release
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            runner: windows-latest
+            rid: windows-x64
+          - name: Linux x64
+            runner: ubuntu-22.04
+            rid: linux-x64
+          - name: macOS x64
+            runner: macos-13
+            rid: macos-x64
+          - name: macOS arm64
+            runner: macos-14
+            rid: macos-arm64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Linux native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcodec2-dev libportaudio2 portaudio19-dev
+
+      - name: Install macOS native dependencies
+        if: runner.os == 'macOS'
+        run: brew install codec2 portaudio
+
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip -r requirements.txt
+
+      - name: Build executable
+        run: python -m PyInstaller --clean --noconfirm radiofx.spec
+
+      - name: Package Windows artifact
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/radiofx.exe -DestinationPath radiofx-${{ matrix.rid }}.zip
+
+      - name: Package Unix artifact
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p package
+          cp dist/radiofx package/radiofx
+          tar -C package -czf radiofx-${{ matrix.rid }}.tar.gz radiofx
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: radiofx-${{ matrix.rid }}
+          path: |
+            radiofx-${{ matrix.rid }}.zip
+            radiofx-${{ matrix.rid }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Release commit build
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+
+      - name: Flatten release files and create checksums
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          find release -type f \( -name '*.zip' -o -name '*.tar.gz' \) -exec cp {} artifacts/ \;
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          ls -l
+
+      - name: Create or update commit release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.sha }}
+        run: |
+          cd artifacts
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" * --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" * \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Build $TAG" \
+              --notes "Automated build for commit $TAG" \
+              --target "$TAG"
+          fi
